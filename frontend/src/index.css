@@ -1,1 +1,110 @@
-@import "tailwindcss";  
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --c-bg: #f6f5f1;
+  --c-surface: #ffffff;
+  --c-sunken: #efeee9;
+  --c-line: #dfddd5;
+  --c-ink: #1c1d1a;
+  --c-muted: #60625b;
+  --c-faint: #8c8d85;
+  --c-accent: #2e6e4c;
+  --c-accent-ink: #ffffff;
+  --c-accent-soft: #e1eee5;
+  --c-danger: #b0372d;
+  --c-danger-soft: #f8e6e3;
+  --c-star: #b8860b;
+  color-scheme: light;
+}
+
+.dark {
+  --c-bg: #151614;
+  --c-surface: #1d1e1c;
+  --c-sunken: #252622;
+  --c-line: #343632;
+  --c-ink: #e8e7e1;
+  --c-muted: #a3a39b;
+  --c-faint: #767770;
+  --c-accent: #78be92;
+  --c-accent-ink: #121e16;
+  --c-accent-soft: #223429;
+  --c-danger: #e8786c;
+  --c-danger-soft: #3c201d;
+  --c-star: #deb246;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--c-bg);
+  --color-surface: var(--c-surface);
+  --color-sunken: var(--c-sunken);
+  --color-line: var(--c-line);
+  --color-ink: var(--c-ink);
+  --color-muted: var(--c-muted);
+  --color-faint: var(--c-faint);
+  --color-accent: var(--c-accent);
+  --color-accent-ink: var(--c-accent-ink);
+  --color-accent-soft: var(--c-accent-soft);
+  --color-danger: var(--c-danger);
+  --color-danger-soft: var(--c-danger-soft);
+  --color-star: var(--c-star);
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --container-page: 64rem;
+}
+
+@layer base {
+  html {
+    scrollbar-gutter: stable;
+  }
+  body {
+    @apply bg-bg text-ink font-sans antialiased;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--c-accent) 25%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--c-accent) 60%, transparent);
+    outline-offset: 2px;
+  }
+  button:not(:disabled), [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md border px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply border-accent bg-accent text-accent-ink hover:bg-accent/90;
+  }
+  .btn-secondary {
+    @apply border-line bg-surface text-ink hover:bg-sunken;
+  }
+  .btn-ghost {
+    @apply border-transparent bg-transparent text-muted hover:bg-sunken hover:text-ink;
+  }
+  .btn-danger {
+    @apply border-transparent bg-transparent text-danger hover:bg-danger-soft;
+  }
+  .input {
+    @apply block w-full rounded-md border border-line bg-surface px-3 py-1.5 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent;
+  }
+  .label {
+    @apply mb-1 block text-xs font-medium uppercase tracking-wide text-muted;
+  }
+  .panel {
+    @apply rounded-lg border border-line bg-surface;
+  }
+  .chip {
+    @apply inline-flex items-center rounded-full bg-accent-soft px-2 py-0.5 text-xs text-accent;
+  }
+  .skeleton {
+    @apply animate-pulse rounded bg-sunken;
+  }
+}

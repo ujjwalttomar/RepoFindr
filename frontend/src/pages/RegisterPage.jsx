@@ -1,74 +1,93 @@
 //          RepoFindr/frontend/src/pages/RegisterPage.jsx
 
+import { useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import AuthLayout, { PasswordInput } from "../components/AuthLayout.jsx";
+import { Notice } from "../components/UI.jsx";
+import { useAuth } from "../context/contexts.js";
+import { api } from "../lib/api.js";
+import { useTitle } from "../lib/hooks.js";
 
-import React, { useState } from "react";
-import {useNavigate, Link} from "react-router-dom";
+function validate({ username, email, password, confirm }) {
+    if (!/^[a-zA-Z0-9_-]{3,32}$/.test(username.trim())) return "Username must be 3–32 characters: letters, numbers, _ or -";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return "Enter a valid email address";
+    if (password.length < 6) return "Password must be at least 6 characters";
+    if (password !== confirm) return "Passwords don't match";
+    return "";
+}
 
-
-
-function RegisterPage (){
-    const [email, setEmail] = useState("");
-    const [username, setUsername] = useState("");
-    const [password, setPassword] = useState("");
-    const navigate = useNavigate();
+function RegisterPage() {
+    useTitle("Create account");
+    const [form, setForm] = useState({ username: "", email: "", password: "", confirm: "" });
     const [error, setError] = useState("");
+    const [loading, setLoading] = useState(false);
+    const { login } = useAuth();
+    const navigate = useNavigate();
+    const location = useLocation();
 
+    const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
-    async function handleSubmit(){
+    async function handleSubmit(e) {
+        e.preventDefault();
+        const problem = validate(form);
+        if (problem) {
+            setError(problem);
+            return;
+        }
         setError("");
-        const response = await fetch(`${import.meta.env.VITE_API_URL}/register`,{
-            method : 'POST',
-            headers : {
-                "content-type" : "application/json"
-            },
-            body : JSON.stringify({
-                email : email,
-                username : username,
-                password : password
-            })
-        })
-        const data = await response .json();
-        if(response.ok){
-            navigate("/login");
+        setLoading(true);
+        try {
+            const data = await api("/register", {
+                method: "POST",
+                body: { username: form.username.trim(), email: form.email.trim(), password: form.password },
+            });
+            if (data.token) {
+                login(data.token, data.user);
+                navigate(location.state?.from || "/", { replace: true });
+            } else {
+                navigate("/login", { state: { ...location.state, registered: true } });
+            }
+        } catch (err) {
+            setError(err.message);
+            setLoading(false);
         }
-        else{
-            setError(`Registeration failed!! :  ${data.message}`);
-            console.log("Registeration failed : ", data.message);
-        }
-        
     }
 
     return (
-        <div className="min-h-screen bg-slate-100 flex items-center justify-center px-4">
-            <div className="bg-white w-full max-w-md rounded-xl border border-gray-200 p-8 flex flex-col gap-4">
-                <div className="text-center mb-2">
-                    <h1 className="text-2xl font-medium">Create account</h1>
-                    <p className="text-sm text-gray-500 mt-1">Start saving repos today</p>
+        <AuthLayout
+            title="Create an account"
+            subtitle="Only used to keep your saved list."
+            footer={<>Already registered? <Link to="/login" state={location.state} className="text-accent hover:underline">Sign in</Link></>}
+        >
+            <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+                {error && <Notice>{error}</Notice>}
+                <div>
+                    <label htmlFor="username" className="label">Username</label>
+                    <input id="username" autoComplete="username" autoFocus required className="input"
+                        value={form.username} onChange={set("username")} />
                 </div>
-
-                {error && <p className="text-red-500 text-center text-bold">{error}</p>}
-
-                <input placeholder="Email" type="email" name="email" value={email}
-                    onChange={(e) => setEmail(e.target.value)} 
-                    className="border border-gray-300 rounded-lg p-2.5 text-sm w-full outline-none focus:border-blue-500" />
-                <input placeholder="Username" type="text" name="username" value={username}
-                    onChange={(e) => setUsername(e.target.value)} 
-                    className="border border-gray-300 rounded-lg p-2.5 text-sm w-full outline-none focus:border-blue-500" />
-                <input placeholder="Password" type="password" name="password" value={password}
-                    onChange={(e) => setPassword(e.target.value)} 
-                    className="border border-gray-300 rounded-lg p-2.5 text-sm w-full outline-none focus:border-blue-500" />
-                <button onClick={handleSubmit}
-                    className="bg-blue-600 text-white rounded-lg p-2.5 text-sm font-medium hover:bg-blue-700">
-                    Create account
+                <div>
+                    <label htmlFor="email" className="label">Email</label>
+                    <input id="email" type="email" autoComplete="email" required className="input"
+                        value={form.email} onChange={set("email")} />
+                </div>
+                <div>
+                    <label htmlFor="password" className="label">Password</label>
+                    <PasswordInput id="password" autoComplete="new-password" required
+                        value={form.password} onChange={set("password")} />
+                    <p className="mt-1 text-xs text-faint">At least 6 characters.</p>
+                </div>
+                <div>
+                    <label htmlFor="confirm" className="label">Confirm password</label>
+                    <PasswordInput id="confirm" autoComplete="new-password" required
+                        value={form.confirm} onChange={set("confirm")} />
+                </div>
+                <button type="submit" disabled={loading} className="btn btn-primary w-full py-2">
+                    {loading ? "Creating account…" : "Create account"}
                 </button>
-                <p className="text-center text-sm text-gray-500">
-                    Already have an account? <Link to="/login" className="text-blue-600">Sign in</Link>
-                </p>
-                <p><Link to="/" className="text-blue-500 mt-2 block text-center">← Back to Home</Link></p>
-            </div>
-        </div>
-    )
+            </form>
+        </AuthLayout>
+    );
 }
-
 
 export default RegisterPage;

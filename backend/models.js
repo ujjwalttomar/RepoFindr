@@ -1,101 +1,81 @@
-//                                                    backend/model.js
-
+//                                                    backend/models.js
 
 import mongoose from "mongoose";
-import  bcrypt from "bcrypt";
+import bcrypt from "bcrypt";
 
 const userSchema = new mongoose.Schema({
-
-    username : {
-        type : String,
-        required : true,
-        lowercase : true
+    username: {
+        type: String,
+        required: true,
+        lowercase: true,
+        trim: true,
     },
-    password : {
-        type : String,
-        required : true
+    password: {
+        type: String,
+        required: true,
     },
-    email : {
-        type : String,
-        required : true,
-        lowercase : true
-    }
+    email: {
+        type: String,
+        required: true,
+        lowercase: true,
+        trim: true,
+    },
+}, { timestamps: true });
 
-},{timestamps : true});
+userSchema.index({ email: 1 });
+userSchema.index({ username: 1 });
 
-userSchema.pre('save', async function(next){
-    if(!this.isModified('password'))return ;
-    
-    try{
-        const hashedPassword = await bcrypt.hash(this.password, 10);
-        this.password = hashedPassword ;
-        
-    }catch(error){
-        next(error);
-    }
-    // check whether this is right or not . i just coded it randomly
+// Mongoose 9: async pre hooks don't receive next(); throwing rejects the save.
+userSchema.pre("save", async function () {
+    if (!this.isModified("password")) return;
+    this.password = await bcrypt.hash(this.password, 10);
 });
 
+userSchema.methods.comparePassword = function (password) {
+    return bcrypt.compare(password, this.password);
+};
+
+userSchema.methods.toPublic = function () {
+    return { _id: this._id, username: this.username, email: this.email };
+};
+
 const savedRepoSchema = new mongoose.Schema({
-    RepoID : {
-        type:String,
-        required : true
+    RepoID: {
+        type: String,
+        required: true,
     },
-    repoUrl : {
-        type : String,
-        required : true
+    repoUrl: {
+        type: String,
+        required: true,
     },
-  
-    repoName : {
-        type : String, 
-        required : true
+    repoName: {
+        type: String,
+        required: true,
     },
-    fullName : {
-        type : String
+    fullName: String,
+    description: String,
+    language: String,
+    topics: [String],
+    Owner: {
+        username: { type: String, required: true },
+        avatarUrl: String,
+        profileUrl: String,
     },
-    description : {
-        type : String
+    // The repo's own dates. (The old schema called this `updatedAt`, which clashed
+    // with Mongoose's timestamps, so the repo date got overwritten with the save time.)
+    repoUpdatedAt: Date,
+    pushedAt: Date,
+    savedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+        required: true,
     },
-    Owner : {
-        username : {
-            type : String,
-            required : true
-        },
-       
-        avatarUrl : {
-            type : String,
-            default : "xyss.img"//   i  have to provide a default img link as an avatar for the owners who doesnot have an avatar
-        },
-        profileUrl : {
-            type : String,
-            required : true
-        }
-    },
-    updatedAt:{
-        type : Date,
-        required : true
-    },
-    pushedAt : {
-        type : Date,
-        required : true
-    },
-    
-    savedBy : {
-        type : mongoose.Schema.Types.ObjectId,
-        ref : "User"
-    },
-    forksCount : {
-        type : Number,
-        required : true
-    },
-    stargazersCount : {
-        type : Number ,
-        required : true
-    }
+    forksCount: { type: Number, default: 0 },
+    stargazersCount: { type: Number, default: 0 },
+}, { timestamps: true });
 
-
-   
-},{timestamps : true});
+savedRepoSchema.index({ savedBy: 1, RepoID: 1 });
+savedRepoSchema.index({ savedBy: 1, createdAt: -1 });
 
 export const User = mongoose.model("User", userSchema);
 export const SavedRepo = mongoose.model("SavedRepo", savedRepoSchema);

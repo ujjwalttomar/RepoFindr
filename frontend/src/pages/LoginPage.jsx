@@ -1,68 +1,64 @@
 //          RepoFindr/frontend/src/pages/LoginPage.jsx
 
+import { useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import AuthLayout, { PasswordInput } from "../components/AuthLayout.jsx";
+import { Notice } from "../components/UI.jsx";
+import { useAuth } from "../context/contexts.js";
+import { api } from "../lib/api.js";
+import { useTitle } from "../lib/hooks.js";
 
-import React, {useState, useContext} from "react";
-import {useNavigate ,Link} from "react-router-dom";
-import { AuthContext } from "../context/AuthContext";
-
-function LoginPage (){
+function LoginPage() {
+    useTitle("Sign in");
     const [identifier, setIdentifier] = useState("");
     const [password, setPassword] = useState("");
-    const navigate = useNavigate();
-    const {login} = useContext(AuthContext);
     const [error, setError] = useState("");
-    
+    const [loading, setLoading] = useState(false);
+    const { login } = useAuth();
+    const navigate = useNavigate();
+    const location = useLocation();
 
-    async function handleSubmit(){
+    async function handleSubmit(e) {
+        e.preventDefault();
         setError("");
-        
-        const response = await fetch(`${import.meta.env.VITE_API_URL}/login`,{
-                method : 'POST',
-                headers : {
-                    "Content-type" : "application/json",
-                },
-                body:JSON.stringify({identifier : identifier,password : password})
-        }) 
-        const data = await response.json()
-        if(response.ok){
-            login(data.token);
-            console.log("token stored, redirecting....");
-
-            navigate("/");
-        }else{
-            setError("login failed!! : ", data.message)
-            console.log("Login failed : ",data.message);
+        setLoading(true);
+        try {
+            const data = await api("/login", { method: "POST", body: { identifier: identifier.trim(), password } });
+            login(data.token, data.user);
+            navigate(location.state?.from || "/", { replace: true });
+        } catch (err) {
+            setError(err.message);
+            setLoading(false);
         }
-        
     }
+
     return (
-        <div className="min-h-screen bg-slate-100 flex items-center justify-center px-4">
-            <div className="bg-white w-full max-w-md rounded-xl border border-gray-200 p-8 flex flex-col gap-4">
-                <div className="text-center mb-2">
-                    <h1 className="text-2xl font-medium">Sign in</h1>
-                    <p className="text-sm text-gray-500 mt-1">Welcome back to RepoFindr</p>
+        <AuthLayout
+            title="Sign in"
+            subtitle="Welcome back to RepoFindr."
+            footer={<>No account? <Link to="/register" state={location.state} className="text-accent hover:underline">Create one</Link></>}
+        >
+            <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+                {location.state?.registered && !error && (
+                    <Notice tone="info">Account created. Sign in to continue.</Notice>
+                )}
+                {error && <Notice>{error}</Notice>}
+                <div>
+                    <label htmlFor="identifier" className="label">Email or username</label>
+                    <input id="identifier" name="identifier" autoComplete="username" autoFocus required
+                        className="input" value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
                 </div>
-
-                {error && <p className="text-red-500 text-center font-bold">{error}</p>}
-
-                <input placeholder="Email or username" type="text" name="identifier" value={identifier}
-                    onChange={(e) => setIdentifier(e.target.value)}
-                    className="border border-gray-300 rounded-lg p-2.5 text-sm w-full outline-none focus:border-blue-500" />
-                <input placeholder="Password" type="password" name="password" value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="border border-gray-300 rounded-lg p-2.5 text-sm w-full outline-none focus:border-blue-500" />
-                <button onClick={handleSubmit}
-                    className="bg-blue-600 text-white rounded-lg p-2.5 text-sm font-medium hover:bg-blue-700">
-                    Sign in
+                <div>
+                    <label htmlFor="password" className="label">Password</label>
+                    <PasswordInput id="password" name="password" autoComplete="current-password" required
+                        value={password} onChange={(e) => setPassword(e.target.value)} />
+                </div>
+                <button type="submit" disabled={loading || !identifier.trim() || !password} className="btn btn-primary w-full py-2">
+                    {loading ? "Signing in…" : "Sign in"}
                 </button>
-                <p className="text-center text-sm text-gray-500">
-                    Don't have an account? <Link to="/register" className="text-blue-600">Sign up</Link>
-                </p>
-                <p><Link to="/" className="text-blue-500 mt-2 block text-center">← Back to Home</Link></p>
-            </div>
-        </div>
-    )
+            </form>
+        </AuthLayout>
+    );
 }
-
 
 export default LoginPage;

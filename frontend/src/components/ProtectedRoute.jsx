@@ -1,17 +1,15 @@
 //               RepoFindr/frontend/src/components/ProtectedRoute.jsx
 
+import { Navigate, useLocation } from "react-router-dom";
+import { useAuth } from "../context/contexts.js";
 
-import react ,{useContext} from "react";
-import {Navigate} from "react-router-dom";
-import {AuthContext} from "../context/AuthContext.jsx";
-
-function ProtectedRoute({ children }){
-    const {token} = useContext(AuthContext)
-
-    if(!token){
-        return <Navigate to="/login"></Navigate>
+function ProtectedRoute({ children }) {
+    const { token } = useAuth();
+    const location = useLocation();
+    if (!token) {
+        return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
     }
-  return children
+    return children;
 }
 
 export default ProtectedRoute;

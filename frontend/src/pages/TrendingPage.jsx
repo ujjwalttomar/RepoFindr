@@ -1,122 +1,99 @@
 //                 RepoFindr/frontend/src/pages/TrendingPage.jsx
 
-import {useState, useEffect, useContext, useRef} from "react";
-import {AuthContext} from "../context/AuthContext.jsx";
-import RepoCard from "../components/RepoCard.jsx";
+import { useSearchParams } from "react-router-dom";
+import RepoList, { RepoListSkeleton, ListFooter } from "../components/RepoList.jsx";
+import { Notice, EmptyState, Page } from "../components/UI.jsx";
+import { TrendIcon } from "../components/Icons.jsx";
+import { LANGUAGES } from "../lib/languages.js";
+import { usePagedRepos } from "../lib/usePagedRepos.js";
+import { useInfiniteScroll, useTitle } from "../lib/hooks.js";
 
+const RANGES = [
+    ["daily", "Today"],
+    ["weekly", "This week"],
+    ["monthly", "This month"],
+];
 
+function TrendingPage() {
+    useTitle("Trending");
+    const [searchParams, setSearchParams] = useSearchParams();
+    const since = searchParams.get("since") || "weekly";
+    const language = searchParams.get("language") || "";
 
-function TrendingPage (){
-    
-    const [repos, setRepos] = useState([]);
-    const [savedIds, setSavedIds] = useState([]);
-    const {token} = useContext(AuthContext);
-    const [loading, setLoading] = useState(false);
-    const [page , setPage] = useState(1);
-    const [message, setMessage] = useState("");
-    const [hasMore, setHasMore] = useState(false);
-    const bottomRef = useRef();
+    const list = usePagedRepos("/fetch-trending-repos", { since, language }, true);
+    const sentinelRef = useInfiniteScroll(list.loadMore, list.loaded && list.hasMore && !list.moreError);
 
-    useEffect(()=>{
-        async function fetchSaved (){
-            if(!token) return;
-            const response = await fetch(`${import.meta.env.VITE_API_URL}/savedRepos`,{
-                headers : { "authorization" : `Bearer ${token}`}
-            })
-            const data = await response.json();
-            
-            if(response.ok){
-                const ids = data.fetchedRepos ? data.fetchedRepos.map((repo)=> repo.RepoID) : [];
-                setSavedIds(ids);
-            }else{
-                console.log("some error occured: ", data.message);
-            }
-        }
-      
-        fetchSaved();
-        
-    },[])
-
-    useEffect(()=>{
-        if(repos.length === 0) return;
-        
-        async function loadMore(){
-            setLoading(true);
-
-            const params = new URLSearchParams({page})
-            const response = await fetch(`${import.meta.env.VITE_API_URL}/fetch-trending-repos?${params}`);
-            const data = await response.json();
-
-            if(response.ok){
-                console.log(data);
-                setRepos((prev)=>{
-                    const existingIDs = new Set(prev.map(r => r.id));
-                    const newRepos = data.repositories.filter(r => !existingIDs.has(r.id));
-                    return [...prev, ...newRepos];
-                });
-            }else{
-                console.log("repo fetching failed for next page : ", data.message);
-            }
-
-            if(data.count < 30)setHasMore(false);
-            setPage((page)=> page + 1);
-
-            setLoading(false);
-        }
-        const observer = new IntersectionObserver((entry)=>{
-            if(entry[0].isIntersecting){
-                loadMore();
-            }
-        });
-
-        if(bottomRef.current) observer.observe(bottomRef.current);
-
-        return () => observer.disconnect();
-    },[page, hasMore]);
-
-    function addToSaved(id){
-        setSavedIds((prev)=>[...prev, id]);
+    function set(key, value) {
+        const next = new URLSearchParams(searchParams);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        setSearchParams(next, { replace: true });
     }
-    function removeFromSaved(id){
-        setSavedIds((prev)=>prev.filter((savedId)=>savedId !== id));
-    }
-
-    useEffect(()=>{
-        async function fetchTrending (){
-            const params = new URLSearchParams({page : 1})
-            const response = await fetch(`${import.meta.env.VITE_API_URL}/fetch-trending-repos?${params}`);
-            const data = await response.json();
-
-            if(response.ok){
-                console.log(data);
-                const trendingRepos=  data.repositories ?  data.repositories : [];
-                setRepos(trendingRepos);
-            }else{
-                console.log("some error occured : ", data.message);
-            }
-            setHasMore(true);
-            setLoading(false);
-        }
-        setLoading(true);
-        fetchTrending();
-    },[])
 
     return (
-       <div className="flex flex-col max-w-6xl mx-auto px-8 mt-12">
-            <h1 className="text-3xl text-center font-extrabold text-blue-600">Trending Repos</h1>
-            {repos.length !==0 ? (repos.map((repo)=> <RepoCard
-            key={repo.id}
-            repo={repo}
-            onSave={()=>{addToSaved(repo.id)}}
-            onUnsave={()=>{removeFromSaved(repo.id)}}
-            isSaved={savedIds.includes(repo.id)}
-            
-            />)) 
-            : (!loading ? "couldnot fetch trending repos, something went wrong!!!" : "")}
-            <div className="text-black font-bold text-center" ref={bottomRef}>{!loading ? message : ""}</div>
-       </div>
-    )
-}
+        <Page>
+            <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                    <h1 className="text-lg font-semibold">Trending</h1>
+                    <p className="text-sm text-muted">New repositories gaining the most stars.</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex rounded-md border border-line bg-surface p-0.5" role="tablist" aria-label="Time range">
+                        {RANGES.map(([value, label]) => (
+                            <button
+                                key={value}
+                                type="button"
+                                role="tab"
+                                aria-selected={since === value}
+                                onClick={() => set("since", value === "weekly" ? "" : value)}
+                                className={`rounded px-2.5 py-1 text-sm transition-colors ${
+                                    since === value ? "bg-sunken font-medium text-ink" : "text-muted hover:text-ink"
+                                }`}
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </div>
+                    <select className="input w-auto" value={language} onChange={(e) => set("language", e.target.value)} aria-label="Language">
+                        <option value="">All languages</option>
+                        {LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
+                    </select>
+                </div>
+            </div>
 
+            {list.error && (
+                <Notice>
+                    {list.error}{" "}
+                    <button type="button" className="underline" onClick={list.retry}>Try again</button>
+                </Notice>
+            )}
+
+            {list.loading && <RepoListSkeleton />}
+
+            {list.loaded && (list.repos.length === 0 ? (
+                <EmptyState icon={TrendIcon} title="Nothing here yet">
+                    No new repositories match this time range and language.
+                </EmptyState>
+            ) : (
+                <>
+                    <RepoList
+                        repos={list.repos}
+                        renderMeta={(repo) => repo.createdAt && (
+                            <span>created {new Date(repo.createdAt).toLocaleDateString()}</span>
+                        )}
+                    />
+                    <ListFooter
+                        sentinelRef={sentinelRef}
+                        loading={list.loadingMore}
+                        hasMore={list.hasMore}
+                        error={list.moreError}
+                        onRetry={list.retryMore}
+                        count={list.repos.length}
+                    />
+                </>
+            ))}
+        </Page>
+    );
+}
 
 export default TrendingPage;

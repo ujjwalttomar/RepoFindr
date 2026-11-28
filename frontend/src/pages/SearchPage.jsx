@@ -1,259 +1,231 @@
 //          RepoFindr/frontend/src/pages/SearchPage.jsx
 
+import { useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import RepoList, { RepoListSkeleton, ListFooter } from "../components/RepoList.jsx";
+import { Notice, EmptyState, Page } from "../components/UI.jsx";
+import { SearchIcon, SlidersIcon, XIcon } from "../components/Icons.jsx";
+import { LANGUAGES } from "../lib/languages.js";
+import { usePagedRepos } from "../lib/usePagedRepos.js";
+import { useInfiniteScroll, useSlashFocus, useTitle } from "../lib/hooks.js";
 
-import react, {useState, useContext, useEffect, useRef} from "react";
-import RepoCard from "../components/RepoCard.jsx";
-import {AuthContext} from "../context/AuthContext.jsx";
+const FILTER_KEYS = ["language", "stars", "forks", "lastUpdated"];
+const SORTS = [
+    ["stars", "Stars"],
+    ["forks", "Forks"],
+    ["updated", "Recently updated"],
+    ["best-match", "Best match"],
+];
+const EXAMPLES = ["static site generator", "terminal file manager", "react state", "rust http client", "self-hosted analytics"];
 
+const readParams = (sp) => ({
+    topic: sp.get("topic") || "",
+    language: sp.get("language") || "",
+    stars: sp.get("stars") || "",
+    forks: sp.get("forks") || "",
+    lastUpdated: sp.get("lastUpdated") || "",
+    sort: sp.get("sort") || "stars",
+    order: sp.get("order") || "desc",
+});
 
-function SearchPage (){
-    const [topic, setTopic] = useState("");
-    const [language, setLanguage] = useState("");
-    const [stars, setStars] = useState("");
-    const [forks, setForks] = useState("");
-    const [lastUpdated, setLastUpdated] = useState("");
-    const [loading, setLoading] = useState(false);
-    const [repos, setRepos]= useState([]);
-    const { token } = useContext(AuthContext);
-    const [savedIds, setSavedIds] = useState([]);
-    const [searched, setSearched] = useState(false);
-    const [error ,setError] = useState("");
-    const [page , setPage] = useState(1);
-    const [hasMore, setHasMore] = useState(false);
-    const bottomRef = useRef();
-    const totalRepoCount = useRef();
-    const [message, setMessage] = useState("");
-    const [sort, setSort] = useState("stars");
-    const [order , setOrder] = useState("desc");
+function SearchPage() {
+    const [searchParams, setSearchParams] = useSearchParams();
+    const current = readParams(searchParams);
+    const activeFilters = FILTER_KEYS.filter((k) => current[k]).length;
+    const hasQuery = Boolean(current.topic || activeFilters);
 
-    
-    useEffect(()=>{
-        async function fetchSaved(){
-            if(!token) return;
-            const reponse = await fetch(`${import.meta.env.VITE_API_URL}/savedRepos`,{
-                method : 'GET',
-                headers : {"authorization" : `Bearer ${token}`}
-            })
-            const data = await reponse.json();
-            const ids = data.fetchedRepos ? data.fetchedRepos.map(repo => repo.RepoID) : [];
-            setSavedIds(ids);
-        } 
-        fetchSaved()
-
-        async function fetchFromSessionStorage(){
-            const savedRepos = sessionStorage.getItem("repos")
-            const savedTopic = sessionStorage.getItem("topic")
-            const savedLanguage = sessionStorage.getItem("language");
-            const savedForks = sessionStorage.getItem("forks");
-            const savedStars = sessionStorage.getItem("stars");
-            const savedLastUpdated = sessionStorage.getItem("lastUpdated");
-
-            if(savedRepos){
-                setHasMore(true);
-                setRepos(JSON.parse(savedRepos));}
-            if(savedTopic) setTopic(JSON.parse(savedTopic));
-            if(savedLanguage) setLanguage(JSON.parse(savedLanguage));
-            if(savedForks) setForks(JSON.parse(savedForks));
-            if(savedStars) setStars(JSON.parse(savedStars));
-            if(savedLastUpdated) setLastUpdated(JSON.parse(savedLastUpdated));
-        }
-        fetchFromSessionStorage();
-
-    },[]);
-
-
-    function addToSaved (id){
-        setSavedIds((prev)=>[...prev, id])
-       
+    // text inputs are edited as a draft and applied on submit
+    const [draft, setDraft] = useState(current);
+    const [draftFor, setDraftFor] = useState(searchParams.toString());
+    if (draftFor !== searchParams.toString()) {
+        // URL changed (back/forward, example click): reset the form to match
+        setDraftFor(searchParams.toString());
+        setDraft(current);
     }
-    function removeFromSaved (id){
-        setSavedIds((prev)=>prev.filter(SavedId => SavedId != id));
-        
+    const [filtersOpen, setFiltersOpen] = useState(activeFilters > 0);
+
+    const inputRef = useRef(null);
+    useSlashFocus(inputRef);
+    useTitle(current.topic ? `“${current.topic}”` : "Search");
+
+    const apiParams = { ...current };
+    if (apiParams.sort === "best-match") {
+        delete apiParams.sort;
+        delete apiParams.order;
+    }
+    const list = usePagedRepos("/search-repo", apiParams, hasQuery);
+    const sentinelRef = useInfiniteScroll(list.loadMore, list.loaded && list.hasMore && !list.moreError);
+
+    function apply(next) {
+        const merged = { ...current, ...next };
+        const sp = new URLSearchParams();
+        for (const [k, v] of Object.entries(merged)) {
+            const value = String(v ?? "").trim();
+            if (!value) continue;
+            if ((k === "sort" && value === "stars") || (k === "order" && value === "desc")) continue;
+            sp.set(k, value);
+        }
+        setSearchParams(sp);
     }
 
-
-    useEffect(()=>{
-
-        if(repos.length === 0) return;
-
-        async function loadMore (){
-            setError("");
-            setLoading(true);
-            setSearched(true);
-
-            const params = new URLSearchParams({topic, language, stars, forks, lastUpdated, page, sort, order});
-            const response = await fetch(`${import.meta.env.VITE_API_URL}/search-repo?${params}`,{
-                method : 'GET',
-                headers : {
-                    "content-type" : "application/json",
-                    "authorization" :  `Bearer ${token}`
-                }
-            })
-            const data = await response.json();
-            if(response.ok){
-                console.log(data);
-                setRepos((prev) => {
-                    const existingIds = new Set(prev.map(r => r.id))
-                    const newRepos = data.repositories.filter(r => !existingIds.has(r.id))
-                    return [...prev, ...newRepos];
-                })
-            }else{
-                setError(data.message);
-                console.log("repo fetching failed for next page : ", data.message);
-            }
-            setLoading(false);
-            setPage((page)=> page + 1);
-
-            totalRepoCount.current = data.total;
-            console.log(totalRepoCount.current);
-            if(page >= Math.ceil(totalRepoCount.current/30)){
-                setHasMore(false);
-            }else{
-                setHasMore(true);
-            }
-        }
-
-        const observer = new IntersectionObserver((entries)=>{
-
-            if(entries[0].isIntersecting && !loading){
-                if(hasMore ){
-                    loadMore();
-                }else{
-                    setMessage("This is the last page !!!")
-                }
-            }
-        })
-
-        if(bottomRef.current){
-            observer.observe(bottomRef.current);
-        }
-    
-        return () => {
-            observer.disconnect();
-        };
-
-    },[page, hasMore, repos.length, sort, order])
-
-    useEffect(()=>{
-        if(!searched)return;
-        handleSearch();
-    },[order, sort])
-
-    async function handleSearch(){
-        setError("");
-        setLoading(true);
-        setSearched(true);
-        setMessage("");
-        const params= new URLSearchParams({topic, language, stars, forks, lastUpdated, page: 1, sort, order});
-        setPage(1);
-        const response = await fetch(`${import.meta.env.VITE_API_URL}/search-repo?${params}`, {
-            method : 'GET',
-            headers : {
-                "content-type" : "application/json",
-                "authorization" : `Bearer ${token}`
-            }
-        })
-
-        const data = await response.json();
-        
-        totalRepoCount.current = data.total;
-        if(page >= Math.ceil(totalRepoCount.current/30)){
-            setHasMore(false);
-        }else{
-            setHasMore(true);
-        }
-
-        if(response.ok){
-            console.log(data);
-            setRepos(data.repositories);
-
-            sessionStorage.setItem("repos", JSON.stringify(data.repositories));
-            sessionStorage.setItem("topic", JSON.stringify(topic));
-            sessionStorage.setItem("language", JSON.stringify(language));
-            sessionStorage.setItem("forks", JSON.stringify(forks));
-            sessionStorage.setItem("stars", JSON.stringify(stars));
-            sessionStorage.setItem("lastUpdated", JSON.stringify(lastUpdated));
-
-        }else{
-            setRepos([]);
-            setError(data.message);
-            console.log("repo fetching failed : ", data.message)
-        }
-        
-        setLoading(false);
+    function handleSubmit(e) {
+        e.preventDefault();
+        apply({
+            topic: draft.topic,
+            language: draft.language,
+            stars: draft.stars,
+            forks: draft.forks,
+            lastUpdated: draft.lastUpdated,
+        });
     }
 
-  return (
-<>
-    <div className="flex flex-col max-w-6xl mx-auto px-8 mb-20 mt-12 gap-6 p-6 shadow-md shadow-blue-700 rounded-md">
-            <div className="flex justify-between gap-4">
-                <input type="text" placeholder="search for topic or name" onKeyDown={(e) => { if(e.key === "Enter") handleSearch() }} name="topic" 
-                value={topic} onChange={(e)=>{setTopic(e.target.value)}} className="border rounded w-full p-3 font-bold"></input>
-                <button onClick={handleSearch} className="text-white font-bold px-4 py-2 bg-blue-500 rounded hover:bg-blue-700">Search</button>
-            </div>
-        
-            <div className="flex flex-col gap-3">
-                <div className="flex gap-4">
-                    <input type="text" name="language" placeholder="language" value={language} onChange={(e)=>{setLanguage(e.target.value)}} 
-                        className="font-bold border rounded p-2 w-full"/>
-                    <input type="date" name="lastUpdated" value={lastUpdated} onChange={(e)=>{setLastUpdated(e.target.value)}} 
-                        className="font-bold border rounded p-2 w-full"/>
-                </div>
-                <div className="flex gap-4">
-                    <input type="number" name="stars" placeholder="min stars" value={stars} onChange={(e)=>{setStars(e.target.value)}}
-                        className="font-bold border rounded p-2 w-full"/>
-                    <input type="number" name="forks" placeholder="min forks" value={forks} onChange={(e)=>{setForks(e.target.value)}}
-                        className="font-bold border rounded p-2 w-full"/>
-                </div>
-            </div>
-    </div>
+    const set = (k) => (e) => setDraft((d) => ({ ...d, [k]: e.target.value }));
 
-    {(!loading ) && 
-        <div>
-            <div className="flex flex-row justify-between max-w-6xl mx-auto w-full">
-                <h1 className="font-bold">Search Results</h1>
-                <p>{totalRepoCount.current} repositories found</p>
-            </div>
-            <div className="flex flex-row justify-end max-w-6xl m-auto w-full py-5 gap-5">
-                <div className="flex flex-row justify-center items-center">
-                    <p className="font-bold">Sort By :</p>
-                    <select value={sort} onChange={(e)=> setSort(e.target.value)}>
-                        <option value="stars">stars</option>
-                        <option value="forks">forks</option>
-                        <option value="updated">updated</option>
-                        <option value="pushed">pushed</option>                        
-                    </select>
+    return (
+        <Page>
+            <form onSubmit={handleSubmit} role="search" className="space-y-3">
+                <div className="flex gap-2">
+                    <div className="relative flex-1">
+                        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
+                        <input
+                            ref={inputRef}
+                            type="search"
+                            value={draft.topic}
+                            onChange={set("topic")}
+                            placeholder="Search repositories by name, description or topic"
+                            aria-label="Search repositories"
+                            className="input py-2 pl-9 pr-9 text-[15px]"
+                        />
+                        <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-line px-1.5 font-mono text-[11px] text-faint sm:block">/</kbd>
+                    </div>
+                    <button
+                        type="button"
+                        className="btn btn-secondary px-2.5"
+                        onClick={() => setFiltersOpen((o) => !o)}
+                        aria-expanded={filtersOpen}
+                        aria-controls="search-filters"
+                        title="Filters"
+                    >
+                        <SlidersIcon />
+                        <span className="hidden sm:inline">Filters</span>
+                        {activeFilters > 0 && <span className="font-mono text-xs text-accent">{activeFilters}</span>}
+                    </button>
+                    <button type="submit" className="btn btn-primary px-4">Search</button>
                 </div>
-                <div className="flex flex-row justify-center items-center">
-                    <p className="font-bold">Order By :</p>
-                    <select value={order} onChange={(e)=> setOrder(e.target.value)}>
-                        <option value="asc">asc</option>
-                        <option value="desc">desc</option>
-                    </select>
-                </div>
-            </div>
-        </div>
-    }
 
-    {error && <p className="text-red-500 font-bold max-w-6xl mx-auto w-full ">Error: {error}</p>}
+                {filtersOpen && (
+                    <div id="search-filters" className="panel grid grid-cols-2 gap-3 p-3 sm:grid-cols-4">
+                        <div>
+                            <label htmlFor="f-language" className="label">Language</label>
+                            <input id="f-language" list="languages" className="input" placeholder="Any"
+                                value={draft.language} onChange={set("language")} />
+                            <datalist id="languages">
+                                {LANGUAGES.map((l) => <option key={l} value={l} />)}
+                            </datalist>
+                        </div>
+                        <div>
+                            <label htmlFor="f-stars" className="label">Min stars</label>
+                            <input id="f-stars" type="number" min="0" inputMode="numeric" className="input" placeholder="Any"
+                                value={draft.stars} onChange={set("stars")} />
+                        </div>
+                        <div>
+                            <label htmlFor="f-forks" className="label">Min forks</label>
+                            <input id="f-forks" type="number" min="0" inputMode="numeric" className="input" placeholder="Any"
+                                value={draft.forks} onChange={set("forks")} />
+                        </div>
+                        <div>
+                            <label htmlFor="f-updated" className="label">Pushed after</label>
+                            <input id="f-updated" type="date" className="input" max={new Date().toISOString().slice(0, 10)}
+                                value={draft.lastUpdated} onChange={set("lastUpdated")} />
+                        </div>
+                        {activeFilters > 0 && (
+                            <div className="col-span-full">
+                                <button type="button" className="btn btn-ghost -ml-2 px-2 text-xs"
+                                    onClick={() => apply({ language: "", stars: "", forks: "", lastUpdated: "" })}>
+                                    <XIcon className="h-3.5 w-3.5" /> Clear filters
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                )}
+            </form>
 
-    <div className="max-w-6xl mx-auto w-full">
-        {repos.length !== 0 ? repos.map((repo) => (
-            <div key={repo.id} className="w-full">
-                <RepoCard 
-                    repo={repo}
-                    isSaved={savedIds.includes(repo.id.toString())}
-                    onSave={addToSaved}
-                    onUnsave={removeFromSaved}
-                />
+            <div className="pt-6">
+                {!hasQuery && (
+                    <div className="panel px-5 py-6">
+                        <p className="text-sm text-muted">
+                            Search GitHub repositories and save the ones worth coming back to. A few to try:
+                        </p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                            {EXAMPLES.map((ex) => (
+                                <button key={ex} type="button" className="btn btn-secondary font-mono text-xs"
+                                    onClick={() => apply({ topic: ex })}>
+                                    {ex}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
+                {hasQuery && list.error && (
+                    <Notice>
+                        {list.error}{" "}
+                        <button type="button" className="underline" onClick={list.retry}>Try again</button>
+                    </Notice>
+                )}
+
+                {hasQuery && list.loading && <RepoListSkeleton />}
+
+                {hasQuery && list.loaded && (
+                    <>
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                            <p className="text-sm text-muted">
+                                <span className="font-mono text-ink">{list.total.toLocaleString()}</span>{" "}
+                                {list.total === 1 ? "repository" : "repositories"}
+                            </p>
+                            <div className="flex items-center gap-2 text-sm">
+                                <label htmlFor="sort" className="text-muted">Sort</label>
+                                <select id="sort" className="input w-auto py-1" value={current.sort}
+                                    onChange={(e) => apply({ sort: e.target.value })}>
+                                    {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                                </select>
+                                {current.sort !== "best-match" && (
+                                    <button type="button" className="btn btn-secondary px-2 py-1 font-mono text-xs"
+                                        onClick={() => apply({ order: current.order === "desc" ? "asc" : "desc" })}
+                                        title={current.order === "desc" ? "Highest first" : "Lowest first"}>
+                                        {current.order === "desc" ? "↓ desc" : "↑ asc"}
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+
+                        {list.repos.length === 0 ? (
+                            <EmptyState icon={SearchIcon} title="No matches">
+                                Try fewer words or loosen the filters.
+                            </EmptyState>
+                        ) : (
+                            <>
+                                <RepoList repos={list.repos} />
+                                <ListFooter
+                                    sentinelRef={sentinelRef}
+                                    loading={list.loadingMore}
+                                    hasMore={list.hasMore}
+                                    error={list.moreError}
+                                    onRetry={list.retryMore}
+                                    count={list.repos.length}
+                                />
+                                {!list.hasMore && list.total > 1000 && (
+                                    <p className="-mt-4 text-center text-xs text-faint">
+                                        GitHub only returns the first 1,000 results. Add filters to narrow it down.
+                                    </p>
+                                )}
+                            </>
+                        )}
+                    </>
+                )}
             </div>
-        )) : (searched && !loading && <p className="font-bold">no match found!!!</p>)}
-        
-        {loading && <p className="text-center py-4">Loading....</p>}
-        <div className="text-black font-bold text-center" ref={bottomRef}>{!loading ? message : ""}</div>
-    </div>      
-</>
-)
+        </Page>
+    );
 }
 
 export default SearchPage;

@@ -1,49 +1,82 @@
 //                RepoFindr/frontend/src/components/Navbar.jsx
 
+import { Link, NavLink, useNavigate } from "react-router-dom";
+import { useAuth, useSaved } from "../context/contexts.js";
+import { useTheme } from "../lib/hooks.js";
+import { SearchIcon, TrendIcon, BookmarkIcon, LogOutIcon, MoonIcon, SunIcon } from "./Icons.jsx";
 
-import {Link} from "react-router-dom";
-import {useContext} from "react";
-import { AuthContext } from "../context/AuthContext";
+const navClass = ({ isActive }) =>
+    `inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm transition-colors ${
+        isActive ? "bg-sunken font-medium text-ink" : "text-muted hover:text-ink"
+    }`;
 
-function Navbar (){
+export function ThemeToggle() {
+    const { theme, toggle } = useTheme();
+    const dark = theme === "dark";
+    return (
+        <button type="button" onClick={toggle} className="btn btn-ghost px-2"
+            aria-label={dark ? "Switch to light theme" : "Switch to dark theme"} title={dark ? "Light theme" : "Dark theme"}>
+            {dark ? <SunIcon /> : <MoonIcon />}
+        </button>
+    );
+}
 
-    const {token , logout, user} = useContext(AuthContext);
+export function Wordmark() {
+    return (
+        <Link to="/" className="font-mono text-[15px] font-medium tracking-tight">
+            repo<span className="text-accent">findr</span>
+        </Link>
+    );
+}
 
-    return(
-        <div className="flex sticky top-0  items-center justify-between p-5 shadow shadow-gray-300 px-53 py-5 bg-white">
+function Navbar() {
+    const { token, user, logout } = useAuth();
+    const { count } = useSaved();
+    const navigate = useNavigate();
 
-            <div> <h1 className="text-3xl font-bold text-blue-600 "> RepoFindr</h1></div>
+    function handleLogout() {
+        logout();
+        navigate("/");
+    }
 
-            <div className="flex justify-between  gap-12">
-                <Link to="/" className="font-bold  text-xl hover:text-blue-500">Home</Link>
-                <Link to="/saved" className="font-bold text-xl hover:text-blue-500">Saved</Link>
-                <Link to="/trending" className="font-bold text-xl hover:text-blue-500">Trending</Link>
+    return (
+        <header className="sticky top-0 z-10 border-b border-line bg-bg/85 backdrop-blur">
+            <div className="mx-auto flex h-14 max-w-page items-center gap-3 px-4 sm:gap-6">
+                <Wordmark />
+
+                <nav className="flex items-center gap-0.5 sm:gap-1">
+                    <NavLink to="/" end className={navClass} title="Search">
+                        <SearchIcon /> <span className="hidden sm:inline">Search</span>
+                    </NavLink>
+                    <NavLink to="/trending" className={navClass} title="Trending">
+                        <TrendIcon /> <span className="hidden sm:inline">Trending</span>
+                    </NavLink>
+                    <NavLink to="/saved" className={navClass} title="Saved">
+                        <BookmarkIcon /> <span className="hidden sm:inline">Saved</span>
+                        {token && count > 0 && <span className="font-mono text-xs text-faint">{count}</span>}
+                    </NavLink>
+                </nav>
+
+                <div className="ml-auto flex items-center gap-1">
+                    {token ? (
+                        <>
+                            {user && <span className="mr-2 hidden text-sm text-muted md:inline">{user.username}</span>}
+                            <ThemeToggle />
+                            <button type="button" onClick={handleLogout} className="btn btn-ghost px-2" title="Sign out" aria-label="Sign out">
+                                <LogOutIcon />
+                            </button>
+                        </>
+                    ) : (
+                        <>
+                            <ThemeToggle />
+                            <Link to="/login" className="btn btn-ghost">Sign in</Link>
+                            <Link to="/register" className="btn btn-secondary hidden sm:inline-flex">Sign up</Link>
+                        </>
+                    )}
+                </div>
             </div>
-
-            <div className="flex justify-between items-center gap-7">
-                   { (token)?
-               ( 
-                <>
-                    <p className="text-gray-800">Welcome, <span className="text-blue-600 font-semibold"> {user.username} !!</span> </p>
-                    <button onClick={logout} className="bg-blue-500 text-white px-4 py-2 rounded font-bold hover:bg-blue-600">
-                        Logout
-                    </button>
-                </>
-                
-            )
-            :
-               ( 
-                <>
-                    <Link to="/login" className="font-bold  text-xl hover:text-blue-500">Login</Link>
-                    <Link to="/register" className="font-bold  text-xl hover:text-blue-500">Register</Link>
-                    
-                </>
-                )
-              }     
-            </div>       
-
-        </div>
-    )
+        </header>
+    );
 }
 
 export default Navbar;

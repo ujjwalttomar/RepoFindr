@@ -1,103 +1,99 @@
 //            RepoFindr/frontend/src/components/RepoCard.jsx
 
+import { useSaved } from "../context/contexts.js";
+import { compactNumber, timeAgo, cleanDescription, hostOf } from "../lib/format.js";
+import { languageColor } from "../lib/languages.js";
+import { StarIcon, ForkIcon, BookmarkIcon, LinkIcon, ArchiveIcon } from "./Icons.jsx";
 
-import {useContext} from "react"
-import {AuthContext} from "../context/AuthContext"
-import {useNavigate} from "react-router-dom"
+function RepoCard({ repo, meta, onToggled }) {
+    const { isSaved, isPending, toggle } = useSaved();
+    const saved = isSaved(repo.id);
+    const pending = isPending(repo.id);
+    const description = cleanDescription(repo.description);
+    const homepageHost = repo.homepage && hostOf(repo.homepage);
+    const updated = repo.pushedAt || repo.updatedAt;
+    const avatar = repo.owner?.avatar;
 
-
-function RepoCard ({repo, onSave, onUnsave, isSaved}) {
-    
-    const {token} = useContext(AuthContext);
-    const Navigate = useNavigate();
-
-    async function HandleSave (){
-        
-        if(!token){
-           return Navigate("/login");
-        }
-        const response = await fetch(`${import.meta.env.VITE_API_URL}/repo/save`,{
-            method : 'POST',
-            headers : {
-                "content-type" : "application/json",
-                "authorization" : `Bearer ${token}`
-            },
-            body : JSON.stringify({
-                id : repo.id,
-                repoName : repo.repoName,
-                fullname : repo.fullname,
-                stars : repo.stars,
-                forks : repo.forks,
-                language : repo.language,
-                description : repo.description,
-                updatedAt : repo.updatedAt,
-                pushedAt : repo.pushedAt,
-                url : repo.url,
-                owner : {
-                    username : repo.owner.username,
-                    avatar : repo.owner.avatar,
-                    profileUrl : repo.owner.profileUrl,
-                }
-            })
-        })
-
-        const data = await response.json();
-        
-        if(response.ok || data.message === "repo is alreadysaved"){
-            await onSave(repo.id.toString());
-        } else {
-            console.log("something went wrong : ", data.message);
-        }
-    }
-    async function HandleUnsave (){
-        
-        const response = await fetch(`${import.meta.env.VITE_API_URL}/savedRepos/${repo.id}`,{
-            method : "DELETE",
-            headers : {
-                "authorization" : `Bearer ${token}`
-            }
-        })
-        const data = await response.json();
-
-        if(response.ok){
-            await onUnsave(repo.id.toString());
-        }else{
-            console.log("something went wrong : ", data.message);
-        }
+    async function handleToggle() {
+        const nowSaved = await toggle(repo);
+        if (nowSaved !== null && onToggled) onToggled(repo, nowSaved);
     }
 
     return (
-        <div className="flex flex-col rounded justify-center w-full  mb-10 shadow shadow-gray-500 p-5 gap-2 mt-5 hover:bg-blue-50">
-            <div className="flex justify-between ">
-                <div className="flex gap-4 justify-center items-center">
-                    <img src={repo.owner.avatar} className="w-10 h-10 rounded"></img>
-                    <span className="font-extrabold hover:text-blue-500"><a href={repo.owner.profileUrl} target="_blank" >{repo.owner.username}</a></span>
+        <li className="flex gap-4 px-4 py-4 sm:px-5">
+            <a href={repo.owner?.profileUrl} target="_blank" rel="noopener noreferrer" className="shrink-0" tabIndex={-1}>
+                <img
+                    src={avatar ? `${avatar}${avatar.includes("?") ? "&" : "?"}s=64` : undefined}
+                    alt=""
+                    loading="lazy"
+                    className="mt-0.5 h-8 w-8 rounded-md border border-line bg-sunken"
+                />
+            </a>
+
+            <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <a href={repo.url} target="_blank" rel="noopener noreferrer"
+                        className="min-w-0 break-words font-mono text-[15px] hover:underline">
+                        <span className="text-muted">{repo.owner?.username}/</span>
+                        <span className="font-medium text-accent">{repo.repoName}</span>
+                    </a>
+                    {repo.archived && (
+                        <span className="inline-flex items-center gap-1 rounded border border-line px-1.5 text-[11px] text-muted">
+                            <ArchiveIcon className="h-3 w-3" /> archived
+                        </span>
+                    )}
                 </div>
 
-                {isSaved ? 
-                (<button onClick={HandleUnsave} className="text-white bg-blue-300 hover:bg-blue-500 rounded font-bold text-center px-4 py-2">UNSAVE</button>)
-                :(<button onClick={HandleSave}  className="text-white bg-blue-600 hover:bg-blue-500 rounded font-bold text-center px-4 py-2">SAVE</button>)
-                }
+                {description
+                    ? <p className="mt-1 line-clamp-2 text-sm text-muted">{description}</p>
+                    : <p className="mt-1 text-sm italic text-faint">No description</p>}
+
+                {repo.topics?.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                        {repo.topics.slice(0, 5).map((t) => <span key={t} className="chip">{t}</span>)}
+                    </div>
+                )}
+
+                <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+                    {repo.language && (
+                        <span className="inline-flex items-center gap-1.5">
+                            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: languageColor(repo.language) }} />
+                            {repo.language}
+                        </span>
+                    )}
+                    <span className="inline-flex items-center gap-1 font-mono" title={`${repo.stars?.toLocaleString()} stars`}>
+                        <StarIcon className="h-3.5 w-3.5 text-star" /> {compactNumber(repo.stars)}
+                    </span>
+                    <span className="inline-flex items-center gap-1 font-mono" title={`${repo.forks?.toLocaleString()} forks`}>
+                        <ForkIcon className="h-3.5 w-3.5" /> {compactNumber(repo.forks)}
+                    </span>
+                    {repo.license && <span>{repo.license}</span>}
+                    {updated && <span title={new Date(updated).toLocaleString()}>updated {timeAgo(updated)}</span>}
+                    {meta}
+                    {homepageHost && (
+                        <a href={repo.homepage} target="_blank" rel="noopener noreferrer"
+                            className="inline-flex max-w-[16rem] items-center gap-1 hover:text-accent hover:underline">
+                            <LinkIcon className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">{homepageHost}</span>
+                        </a>
+                    )}
+                </div>
             </div>
 
-            <h1><a href={repo.url} target="_blank" className="font-extrabold text-blue-700 text-xl hover:text-blue-300">{repo.repoName}</a></h1>
-
-            <p className=" text-gray-600 font-bold ">{repo.description}</p>
-
-            <div className=" flex gap-4">
-                <span className="font-semibold text-gray-800">⎇ : {repo.forks}</span>
-                <span className="font-semibold text-gray-800">⭐ : {repo.stars}</span>
-                <span className="font-semibold text-gray-800">Language: {repo.language}</span>
-                
-            </div >
-            
-            <div className="flex gap-7">
-                <p className=" text-gray-800"> pushed on : {new Date(repo.pushedAt).toLocaleDateString()}</p>
-                <p className="text-gray-800"> updated on : {new Date(repo.updatedAt).toLocaleDateString()}</p>
+            <div className="shrink-0">
+                <button
+                    type="button"
+                    onClick={handleToggle}
+                    disabled={pending}
+                    aria-pressed={saved}
+                    title={saved ? "Remove from saved" : "Save"}
+                    className={`btn ${saved ? "border-accent/40 bg-accent-soft text-accent hover:bg-accent-soft/70" : "btn-secondary"}`}
+                >
+                    <BookmarkIcon filled={saved} />
+                    <span className="hidden sm:inline">{saved ? "Saved" : "Save"}</span>
+                </button>
             </div>
-            
-        </div>
-    )
+        </li>
+    );
 }
 
 export default RepoCard;
