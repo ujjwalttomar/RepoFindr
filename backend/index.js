@@ -3,13 +3,12 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
-import mongoose from "mongoose";
 import { registerUser, loginUser, changePassword, logoutUser, editProfile, getMe } from "./authController.js";
 import { searchRepos, fetchTrendingRepos, saveRepo, fetchAllSavedRepos, unsaveRepo, clearSavedRepos } from "./repoController.js";
 import { authenticate } from "./authMiddleware.js";
 import { notFound, errorHandler } from "./errors.js";
 import rateLimit from "./rateLimit.js";
-import connectToDB from "./db.js";
+import connectToDB, { isDbConnected, requireDb } from "./db.js";
 
 for (const key of ["MONGO_DB", "JWT_SECRET"]) {
     if (!process.env[key]) {
@@ -18,7 +17,7 @@ for (const key of ["MONGO_DB", "JWT_SECRET"]) {
     }
 }
 if (!process.env.GITHUB_TOKEN) {
-    console.warn("GITHUB_TOKEN is not set: GitHub allows only 10 searches/minute per IP, shared with other apps on the host.");
+    console.log("GITHUB_TOKEN not set, using GitHub's unauthenticated search limit");
 }
 
 const app = express();
@@ -48,34 +47,36 @@ const authLimiter = rateLimit({
 app.get("/", (req, res) => res.json({ message: "RepoFindr API is running" }));
 app.get("/health", (req, res) => res.json({
     status: "ok",
-    db: mongoose.connection.readyState === 1 ? "connected" : "disconnected",
+    db: isDbConnected() ? "connected" : "disconnected",
     githubToken: Boolean(process.env.GITHUB_TOKEN),
 }));
 
 //  auth routes
-app.get("/user/me", authenticate, getMe);
-app.post("/register", authLimiter, registerUser);
-app.post("/login", authLimiter, loginUser);
+// everything below that touches MongoDB answers 503 while the database is down
+const db = requireDb;
+
+app.get("/user/me", authenticate, db, getMe);
+app.post("/register", authLimiter, db, registerUser);
+app.post("/login", authLimiter, db, loginUser);
 // :userId is kept in the paths for compatibility, but the controllers only ever act on the logged-in user
-app.post("/user/:userId/change-password", authenticate, authLimiter, changePassword);
+app.post("/user/:userId/change-password", authenticate, authLimiter, db, changePassword);
 app.post("/user/:userId/logout", authenticate, logoutUser);
-app.put("/user/:userId/edit-profile", authenticate, editProfile);
+app.put("/user/:userId/edit-profile", authenticate, db, editProfile);
 
 // repo routes
 app.get("/search-repo", searchRepos);
 app.get("/fetch-trending-repos", fetchTrendingRepos);
-app.post("/repo/save", authenticate, saveRepo);
-app.get("/savedRepos", authenticate, fetchAllSavedRepos);
-app.delete("/savedRepos", authenticate, clearSavedRepos);
-app.delete("/savedRepos/:repoId", authenticate, unsaveRepo);
+app.post("/repo/save", authenticate, db, saveRepo);
+app.get("/savedRepos", authenticate, db, fetchAllSavedRepos);
+app.delete("/savedRepos", authenticate, db, clearSavedRepos);
+app.delete("/savedRepos/:repoId", authenticate, db, unsaveRepo);
 
 app.use(notFound);
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 3000;
 
-connectToDB().then(() => {
-    app.listen(PORT, () => {
-        console.log(`server is running on port ${PORT}`);
-    });
+app.listen(PORT, () => {
+    console.log(`server is running on port ${PORT}`);
 });
+connectToDB();
